@@ -83,6 +83,58 @@ namespace Chaptarr.Core.Test.DecisionEngine
         }
 
         [Test]
+        public void audiobook_indexer_priority_should_beat_native_category_and_other_preferences()
+        {
+            var book = _small.RemoteBook.Books[0];
+            book.MediaType = BookMediaType.Audiobook;
+            var author = _small.RemoteBook.Author;
+            var profile = new QualityProfile
+            {
+                Id = 2,
+                ProfileType = ProfileType.Audiobook,
+                Items = new List<QualityProfileQualityItem>
+                {
+                    new QualityProfileQualityItem { Quality = Quality.MP3, Allowed = true },
+                    new QualityProfileQualityItem { Quality = Quality.M4B, Allowed = true }
+                }
+            };
+            author.AudiobookQualityProfileId = profile.Id;
+            author.AudiobookQualityProfile = profile;
+
+            var mam = _small;
+            mam.RemoteBook.Release.Indexer = "MyAnonaMouse";
+            mam.RemoteBook.Release.IndexerPriority = 1;
+            mam.RemoteBook.Release.Categories = new List<int> { 39 };
+            mam.RemoteBook.ParsedBookInfo.Quality = new QualityModel(Quality.MP3);
+
+            var usenet = CreateDecision(author, book, 400_000_000);
+            usenet.RemoteBook.Release.Indexer = "Usenet";
+            usenet.RemoteBook.Release.IndexerPriority = 10;
+            usenet.RemoteBook.Release.Categories = new List<int> { 3030 };
+            usenet.RemoteBook.Release.DownloadProtocol = DownloadProtocol.Usenet;
+            usenet.RemoteBook.ParsedBookInfo.Quality = new QualityModel(Quality.M4B);
+            usenet.RemoteBook.CustomFormatScore = 100;
+
+            var abb = _large;
+            abb.RemoteBook.Release.Indexer = "AudioBookBay";
+            abb.RemoteBook.Release.IndexerPriority = 50;
+            abb.RemoteBook.Release.Categories = new List<int> { 3030 };
+            abb.RemoteBook.ParsedBookInfo.Quality = new QualityModel(Quality.M4B);
+            abb.RemoteBook.CustomFormatScore = 100;
+            ((TorrentInfo)abb.RemoteBook.Release).Seeders = 500;
+
+            AssertWinner(mam, abb, "Higher indexer priority (MyAnonaMouse)");
+            AssertWinner(mam, usenet, "Higher indexer priority (MyAnonaMouse)");
+            AssertWinner(usenet, abb, "Higher indexer priority (Usenet)");
+
+            var prioritizer = new DownloadDecisionPriorizationService(null, _delay, null, LogManager.GetCurrentClassLogger());
+            var ordered = prioritizer.PrioritizeDecisions(new List<DownloadDecision> { abb, usenet, mam });
+            Assert.That(ordered, Is.EqualTo(new[] { mam, usenet, abb }));
+            Assert.That(prioritizer.PrioritizeDecisions(new List<DownloadDecision> { abb, usenet }),
+                Is.EqualTo(new[] { usenet, abb }));
+        }
+
+        [Test]
         public void protocol_preference_should_beat_indexer_priority_and_size()
         {
             _large.RemoteBook.Release.DownloadProtocol = DownloadProtocol.Usenet;
