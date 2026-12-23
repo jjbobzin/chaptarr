@@ -201,14 +201,22 @@ namespace NzbDrone.Core.DecisionEngine
 
         private static int GetNativeCategoryScore(RemoteBook remoteBook)
         {
-            var categories = remoteBook?.Release?.Categories;
-            if (categories == null || categories.Count == 0)
+            var release = remoteBook?.Release;
+            var mediaType = remoteBook.GetMediaType();
+            if (!mediaType.HasValue)
             {
                 return 0;
             }
 
-            var mediaType = remoteBook.GetMediaType();
-            if (!mediaType.HasValue)
+            // Native MAM parent categories identify the media type; genre IDs
+            // are not Newznab category IDs and should not be scored as such.
+            if (release is TorrentInfo { MainCategory: 13 or 14 })
+            {
+                return QualityMediaTypeHelper.GetCategoryMediaType(release) == mediaType ? 2 : 0;
+            }
+
+            var categories = release?.Categories;
+            if (categories == null || categories.Count == 0)
             {
                 return 0;
             }
