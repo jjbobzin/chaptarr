@@ -32,9 +32,12 @@ namespace NzbDrone.Core.DecisionEngine
             _logger = logger;
             _comparers = new (string, CompareDelegate)[]
             {
+                // Keep media types in a deterministic order so the audiobook-only
+                // priority rule cannot create cycles in mixed-media sorts.
+                ("Format Type", CompareFormatType),
+                ("Indexer Priority", CompareAudiobookIndexerPriority),
                 ("Title Match", CompareTitleMatch),
                 ("Native Category", CompareNativeCategory),
-                ("Format Type", CompareFormatType),
                 ("Profile Preference", CompareProfilePreference),
                 ("Protocol Preference", CompareProtocol),
                 ("Indexer Priority", CompareIndexerPriority),
@@ -187,6 +190,14 @@ namespace NzbDrone.Core.DecisionEngine
         }
 
         // MAM-specific ranking is handled through quality profiles and custom formats.
+
+        private int CompareAudiobookIndexerPriority(DownloadDecision x, DownloadDecision y)
+        {
+            return x.RemoteBook.GetMediaType() == BookMediaType.Audiobook &&
+                   y.RemoteBook.GetMediaType() == BookMediaType.Audiobook
+                ? CompareIndexerPriority(x, y)
+                : 0;
+        }
 
         private int CompareIndexerPriority(DownloadDecision x, DownloadDecision y)
         {
