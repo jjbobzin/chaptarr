@@ -107,6 +107,70 @@ namespace Chaptarr.Core.Test.DecisionEngine
             Assert.That(broadAudio.Rejections, Is.Empty);
         }
 
+        [TestCase(BookMediaType.Audiobook, 13, 3030)]
+        [TestCase(BookMediaType.Ebook, 14, 7020)]
+        public void mam_parent_category_should_tie_equivalent_newznab_category(BookMediaType mediaType, int parentCategory, int newznabCategory)
+        {
+            var quality = mediaType == BookMediaType.Audiobook ? Quality.M4B : Quality.EPUB;
+            var profile = new QualityProfile
+            {
+                Id = 1,
+                ProfileType = mediaType == BookMediaType.Audiobook ? ProfileType.Audiobook : ProfileType.Ebook,
+                Items = new List<QualityProfileQualityItem>
+                {
+                    new QualityProfileQualityItem { Quality = quality, Allowed = true }
+                }
+            };
+            var author = new Author
+            {
+                Id = 1,
+                AudiobookQualityProfileId = profile.Id,
+                AudiobookQualityProfile = profile,
+                EbookQualityProfileId = profile.Id,
+                EbookQualityProfile = profile
+            };
+            var book = new Book { Id = 1, Author = author, MediaType = mediaType };
+            DownloadDecision CreateDecision(ReleaseInfo release)
+            {
+                return new DownloadDecision(new RemoteBook
+                {
+                    Author = author,
+                    Books = new List<Book> { book },
+                    Release = release,
+                    ParsedBookInfo = new ParsedBookInfo { Quality = new QualityModel(quality) }
+                });
+            }
+
+            var mam = CreateDecision(new TorrentInfo
+            {
+                Title = "Book",
+                Indexer = "MyAnonaMouse",
+                IndexerPriority = 1,
+                MainCategory = parentCategory,
+                Categories = new List<int> { 108 }
+            });
+            var newznab = CreateDecision(new TorrentInfo
+            {
+                Title = "Book",
+                Indexer = "Torznab",
+                IndexerPriority = 25,
+                Categories = new List<int> { newznabCategory }
+            });
+
+            var delayProfiles = Chaptarr.Core.Test.Parser.ParsingServiceTitleLookupFixture.Proxy<IDelayProfileService>(
+                (method, args) => new DelayProfile());
+            var comparer = new DownloadDecisionComparer(ConfigServiceTestProxy.Create(), delayProfiles, null, LogManager.GetCurrentClassLogger());
+
+            Assert.That(comparer.Compare(mam, newznab), Is.GreaterThan(0));
+            Assert.That(comparer.Compare(newznab, mam), Is.LessThan(0));
+            Assert.That(comparer.CompareWithReasons(mam, newznab).Reasons.Single().Reason,
+                Is.EqualTo("Higher indexer priority (MyAnonaMouse)"));
+
+            mam.RemoteBook.Release.IndexerPriority = 50;
+            Assert.That(comparer.Compare(newznab, mam), Is.GreaterThan(0));
+            Assert.That(mam.RemoteBook.Release.Categories, Is.EqualTo(new[] { 108 }));
+        }
+
         [Test]
         public void grouped_qualities_should_tie_so_custom_format_score_can_decide()
         {
